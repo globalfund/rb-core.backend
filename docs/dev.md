@@ -63,8 +63,8 @@ external_sources = RBCoreExternalSources(
 )
 ```
 
-- `external_search_index` and `external_search_force_reindex` index the sources, they can only be searched afterwards.
-- `search_external_sources` searches the index. With `legacy=True` it returns one result per data file, in the form `download_external_source` expects, extended with an `id` to store the dataset under.
+- `external_search_index` and `external_search_force_reindex` index the sources. They create the text index first, so a source can be searched as soon as its datasets are stored, also when indexing takes hours or stops early.
+- `search_external_sources` searches the index. With `legacy=True` it returns one result per data file, in the form `download_external_source` expects, extended with an `id` to store the dataset under. The name of every such result is `<dataset title> - Data file: <file title>` (`DATA_FILE` in `external_sources.util`), also for a dataset with a single file, as the Kaggle download and the middleware read the file from it.
 - `count_external_sources` counts the indexed data files per source.
 
 #### rb_core_backend.external_sources.kaggle
@@ -92,6 +92,7 @@ Constants:
 - Definition of the external dataset
 - Definition of the external dataset resource
 - Legacy format for external datasets
+- `DATA_FILE`, the separator between the dataset title and the file title in the name of a legacy search result
 
 ### rb_core_backend.data_management
 

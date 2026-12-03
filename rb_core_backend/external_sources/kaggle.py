@@ -10,7 +10,7 @@ import subprocess
 import pandas as pd
 
 from rb_core_backend.external_sources.model import ExternalSourceModel
-from rb_core_backend.external_sources.util import EXTERNAL_DATASET_FORMAT, EXTERNAL_DATASET_RESOURCE_FORMAT
+from rb_core_backend.external_sources.util import DATA_FILE, EXTERNAL_DATASET_FORMAT, EXTERNAL_DATASET_RESOURCE_FORMAT
 from rb_core_backend.mongo import RBCoreBackendMongo
 from rb_core_backend.preprocess_dataset import RBCoreDatasetPreprocessor
 from rb_core_backend.util import profile_method
@@ -277,11 +277,11 @@ class RBCoreExternalSourceKaggle(ExternalSourceModel):
         logger.debug("KAGGLE:: Downloading kaggle dataset")
         url = external_dataset.get("url", "")
         ref = url[len(KAGGLE_DATASET_URL):] if isinstance(url, str) and url.startswith(KAGGLE_DATASET_URL) else ""
-        if not KAGGLE_REF_PATTERN.match(ref) or " - Data file: " not in external_dataset.get("name", ""):
+        if not KAGGLE_REF_PATTERN.match(ref) or DATA_FILE not in external_dataset.get("name", ""):
             return "Sorry, we were unable to find the selected Kaggle dataset, please try a different dataset."
         logger.debug("KAGGLE:: - ref: " + ref)
         file_choice = re.sub(
-            RE_SUB, "", external_dataset["name"].split(" - Data file: ")[1]
+            RE_SUB, "", external_dataset["name"].split(DATA_FILE)[1]
         )
         logger.debug(f"KAGGLE:: File choice: {file_choice}")
         filenames = self._get_filenames(ref)
