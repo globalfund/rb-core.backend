@@ -45,3 +45,8 @@ LEGACY_EXTERNAL_DATASET_FORMAT = {
     "authId": "externalSource",
     "public": False,
 }
+
+# Separates the dataset title from the data file in the name of a legacy search result, which is
+# "<dataset title> - Data file: <file title>" for every result, also for a dataset with a single file.
+# The Kaggle download picks the file to process from it, and the middleware requires it.
+DATA_FILE = " - Data file: "

@@ -1,14 +1,16 @@
 import concurrent.futures
 import logging
+import re
 from abc import ABC
 
-from rb_core_backend.external_sources.util import LEGACY_EXTERNAL_DATASET_FORMAT
+from rb_core_backend.external_sources.util import DATA_FILE, LEGACY_EXTERNAL_DATASET_FORMAT
 from rb_core_backend.mongo import RBCoreBackendMongo
 from rb_core_backend.util import profile_method
 
 logger = logging.getLogger(__name__)
 DEFAULT_SEARCH_TERM = "World population"
-DATA_FILE = " - Data file: "
+# The credit the sources append to their descriptions.
+SOURCE_NOTICE_PATTERN = re.compile(r"\s*- This Datasource was retrieved from \S+")
 
 
 class RBCoreExternalSources(ABC):
@@ -26,13 +28,15 @@ class RBCoreExternalSources(ABC):
 
     @profile_method
     def external_search_index(self) -> str:
-        """Trigger the individual index functions for each source.
-        Once they are all done, create a text index for the external sources.
+        """Trigger the individual index functions for each source, at the same time.
+        The text index is created first, so the sources can be searched while they are indexed,
+        and also when indexing stops early. Indexing Kaggle can take hours.
 
         Returns:
             str: A string indicating the result of the indexing.
         """
         logger.info("Indexing external sources...")
+        success = self.mongo_client.mongo_create_text_index_for_external_sources()
         with concurrent.futures.ThreadPoolExecutor() as executor:
             # Fire the index functions at the same time
 
@@ -53,7 +57,6 @@ class RBCoreExternalSources(ABC):
                 except Exception as e:
                     logger.error(f"{source} index failed: {e}")
 
-        success = self.mongo_client.mongo_create_text_index_for_external_sources()
         logger.info("Done indexing external sources...")
         if success:
             return "Indexing successful"
@@ -63,6 +66,7 @@ class RBCoreExternalSources(ABC):
     @profile_method
     def external_search_force_reindex(self, source: str) -> str:
         """Shorthand function to force reindex a source.
+        The text index is created first, see external_search_index.
 
         Args:
             source (str): The source to reindex.
@@ -70,9 +74,9 @@ class RBCoreExternalSources(ABC):
         Returns:
             str: A string indicating the result of the reindexing.
         """
+        success = self.mongo_client.mongo_create_text_index_for_external_sources()
         self.all_sources[source]["index"](delete=True)
 
-        success = self.mongo_client.mongo_create_text_index_for_external_sources()
         if success:
             return "Indexing successful"
         else:
@@ -126,6 +130,18 @@ class RBCoreExternalSources(ABC):
             logger.error(f"Error in external source search: {str(e)}")
             res = "Sorry, we were unable to search the external sources, please try again with a different search term, or contact the admin for more information."  # noqa
         return res
+
+    @profile_method
+    def count_external_sources(self) -> dict[str, int] | str:
+        """Count the available datasets (data files) for each of the sources.
+
+        Returns:
+            dict[str, int] | str: The number of data files per source, or a string with an error.
+        """
+        counts = self.mongo_client.mongo_count_external_sources()
+        if counts is None:
+            return "Sorry, we were unable to count the external sources."
+        return {source: counts.get(source, 0) for source in self.all_sources}
 
     @profile_method
     def download_external_source(self, external_dataset: dict) -> str:
@@ -200,6 +216,10 @@ class RBCoreExternalSources(ABC):
 
             Create a duplicate for each resource, and combine the names.
 
+        The combined name and description are what the download functions expect. For display, the separate
+        parts are included as title (dataset title), file (resource title, empty if it is the same as the
+        dataset title) and summary (dataset description, without the source credit).
+
         Args:
             all_res (list[dict]): List of all results from the search.
 
@@ -208,14 +228,16 @@ class RBCoreExternalSources(ABC):
         """
         all_new_res = []
         for res in all_res:
-            one_file = res.get("resources", []) == 1
             for resource in res.get("resources", []):
                 new_res = LEGACY_EXTERNAL_DATASET_FORMAT.copy()
                 new_res["name"] = res.get("title")
                 new_res["description"] = res.get("description")
-                if not one_file:
-                    new_res["name"] += DATA_FILE + resource.get("title")
-                    new_res["description"] += DATA_FILE + resource.get("title")
+                new_res["title"] = res.get("title")
+                new_res["file"] = "" if resource.get("title") == res.get("title") else resource.get("title")
+                new_res["summary"] = SOURCE_NOTICE_PATTERN.sub("", res.get("description") or "").strip()
+                # Also for a single resource, as the Kaggle download and the middleware read the file from the name.
+                new_res["name"] += DATA_FILE + resource.get("title")
+                new_res["description"] += DATA_FILE + resource.get("title")
                 if "QuickCharts" in new_res["name"]:
                     continue
                 new_res["source"] = res.get("source")
